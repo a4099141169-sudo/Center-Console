@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Center Console</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app-shell" class="app-shell" data-theme="ice-blue">
+    <!-- 8-Direction Resize Handles -->
+    <div class="resize-handle resize-n" data-edge="top"></div>
+    <div class="resize-handle resize-s" data-edge="bottom"></div>
+    <div class="resize-handle resize-w" data-edge="left"></div>
+    <div class="resize-handle resize-e" data-edge="right"></div>
+    <div class="resize-handle resize-nw" data-edge="top-left"></div>
+    <div class="resize-handle resize-ne" data-edge="top-right"></div>
+    <div class="resize-handle resize-sw" data-edge="bottom-left"></div>
+    <div class="resize-handle resize-se" data-edge="bottom-right"></div>
+
+    <!-- Top Drag Handle, Theme Switcher & Menu -->
+    <header id="drag-header" class="drag-header" title="拖曳自動磁吸對齊（按住 Alt 暫停吸附）｜雙擊標題列縮合／展開">
+      <div class="header-left">
+        <div class="theme-dots" title="切換霓虹玻璃光色">
+          <button class="theme-dot active" data-theme-val="ice-blue" type="button" title="冰藍霓虹"></button>
+          <button class="theme-dot" data-theme-val="warm-white" type="button" title="暖白霓虹"></button>
+          <button class="theme-dot" data-theme-val="neon-pink" type="button" title="粉紅霓虹"></button>
+        </div>
+        <span id="main-shaded-title" class="shaded-title hidden">Center Console</span>
+        <span id="bubble-title" class="bubble-title hidden"></span>
+      </div>
+      <div class="drag-pill" title="按住拖曳移動｜雙擊縮合標題列"></div>
+      <div class="header-actions">
+        <button id="lock-btn" class="icon-btn subtle" type="button" title="鎖定位置與尺寸（防誤觸）">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.46-2"/>
+          </svg>
+        </button>
+        <button id="bubble-dock-btn" class="icon-btn bubble-dock-btn hidden" type="button" title="收回主視窗">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/>
+          </svg>
+        </button>
+        <button id="menu-btn" class="icon-btn subtle" type="button" title="選單">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/>
+            <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/>
+            <circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/>
+          </svg>
+        </button>
+      </div>
+
+      <div id="menu-dropdown" class="dropdown-menu hidden">
+        <button class="menu-item" data-action="refresh">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/>
+          </svg>
+          <span>重新整理資料</span>
+        </button>
+        <button class="menu-item" data-action="toggle-autostart">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/>
+          </svg>
+          <span>開機自動啟動</span>
+          <span id="autostart-badge" class="menu-pill">關</span>
+        </button>
+        <button class="menu-item" data-action="toggle-blur">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="4"/><path d="M7 15l4-4 3 3 4-5"/>
+          </svg>
+          <span>微霧玻璃效果</span>
+          <span id="blur-badge" class="menu-pill">關</span>
+        </button>
+        <button class="menu-item" data-action="toggle-lock">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+          </svg>
+          <span>鎖定位置防誤觸</span>
+          <span id="lock-badge" class="menu-pill">關</span>
+        </button>
+        <button class="menu-item" data-action="toggle-shade">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="5" width="18" height="4" rx="1.5"/><path d="M6 14l6 5 6-5"/>
+          </svg>
+          <span>縮合／展開標題列</span>
+        </button>
+        <div class="menu-divider"></div>
+        <button class="menu-item" data-action="preset-left">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="2"/><rect x="5.5" y="5.5" width="5" height="13" rx="1"/>
+          </svg>
+          <span>左側排版（靠左集中）</span>
+        </button>
+        <button class="menu-item" data-action="preset-right">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="2"/><rect x="13.5" y="5.5" width="5" height="13" rx="1"/>
+          </svg>
+          <span>右側排版（靠右避工作列）</span>
+        </button>
+        <button class="menu-item" data-action="preset-corners">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 7h3v3H7zM14 7h3v3h-3zM7 14h3v3H7zM14 14h3v3h-3z"/>
+          </svg>
+          <span>四角排版（展開 5 泡泡）</span>
+        </button>
+        <div class="menu-divider"></div>
+        <button class="menu-item" data-action="detach-all">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>
+          </svg>
+          <span>全部拆分為獨立泡泡</span>
+        </button>
+        <button class="menu-item" data-action="dock-all">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M9 12h6"/><path d="M12 9v6"/>
+          </svg>
+          <span>全部收回主視窗</span>
+        </button>
+        <div class="menu-divider"></div>
+        <button class="menu-item" data-action="export">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          <span>匯出設定</span>
+        </button>
+        <button class="menu-item" data-action="import">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
+          </svg>
+          <span>匯入設定</span>
+        </button>
+        <button class="menu-item" data-action="repin">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="18" x2="12" y2="21"/>
+          </svg>
+          <span>重新釘選桌面</span>
+        </button>
+        <div class="menu-divider"></div>
+        <button class="menu-item danger" data-action="quit">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+          <span>完全關閉小工具</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="main-stack">
+      <!-- Clock & Schedule Capsule -->
+      <section class="card clock-card" data-module="clock">
+        <div class="clock-top">
+          <div class="clock-main">
+            <span id="clock-hm" class="clock-hm tabular">00:00</span>
+            <span id="clock-sec" class="clock-sec tabular">:00</span>
+          </div>
+          <div class="clock-right">
+            <div id="clock-date" class="clock-date tabular">-- 月 -- 日 週-</div>
+            <button class="icon-btn detach-btn" data-detach="clock" type="button" title="單獨拉出成獨立泡泡">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M15 3h6v6"/><path d="M10 14L21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <button id="schedule-capsule" class="schedule-capsule" type="button" title="點擊展開快速倒數計時器">
+          <div class="capsule-row">
+            <div class="capsule-left">
+              <span class="capsule-dot"></span>
+              <span id="schedule-label" class="capsule-label">距離 --:-- ----</span>
+            </div>
+            <div class="capsule-right">
+              <span id="schedule-countdown" class="capsule-countdown tabular">00:00:00</span>
+              <span id="timer-badge" class="timer-badge hidden tabular"></span>
+              <svg class="capsule-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5"/><path d="M9 2h6"/><path d="M12 2v3"/>
+              </svg>
+            </div>
+          </div>
+          <div class="capsule-progress-track">
+            <div id="schedule-progress" class="capsule-progress-fill" style="width: 0%"></div>
+          </div>
+        </button>
+
+        <!-- Quick Timer Drawer inside Clock Card -->
+        <div id="timer-panel" class="timer-panel hidden">
+          <div class="timer-presets">
+            <button class="preset-btn" data-mins="10" type="button">10 分</button>
+            <button class="preset-btn" data-mins="15" type="button">15 分</button>
+            <button class="preset-btn" data-mins="30" type="button">30 分</button>
+            <div class="timer-custom-wrap">
+              <input id="timer-custom-input" class="timer-input tabular" type="number" min="1" max="360" placeholder="自訂" />
+              <span class="timer-unit">分</span>
+            </div>
+          </div>
+          <div class="timer-controls">
+            <span id="timer-display" class="timer-display tabular">00:00</span>
+            <div class="timer-btns">
+              <button id="timer-toggle-btn" class="mini-btn primary" type="button">開始</button>
+              <button id="timer-reset-btn" class="mini-btn" type="button">重設</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Weather & 7-Day Forecast Card -->
+      <section class="card weather-card" data-module="weather">
+        <div class="weather-header">
+          <div class="weather-loc">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 21s-6-5.33-6-10a6 6 0 1 1 12 0c0 4.67-6 10-6 10z"/><circle cx="12" cy="11" r="2"/>
+            </svg>
+            <span id="weather-location">台中市豐原區</span>
+          </div>
+          <div class="weather-meta">
+            <span class="weather-hint">點擊日期看逐時</span>
+            <span id="weather-updated" class="weather-updated tabular">--:--</span>
+            <button id="weather-refresh-btn" class="icon-btn" type="button" title="更新天氣">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/>
+              </svg>
+            </button>
+            <button class="icon-btn detach-btn" data-detach="weather" type="button" title="單獨拉出成獨立泡泡">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M15 3h6v6"/><path d="M10 14L21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="weather-hero">
+          <div class="weather-hero-left">
+            <div id="weather-hero-icon" class="weather-hero-icon"></div>
+            <div class="weather-temps">
+              <div class="weather-temp-row">
+                <span id="weather-temp" class="weather-temp tabular">--°</span>
+                <span id="weather-condition" class="weather-condition">載入中</span>
+              </div>
+              <div id="weather-apparent" class="weather-apparent tabular">體感 --°C · 濕度 --%</div>
+            </div>
+          </div>
+          <div id="weather-rain-badge" class="rain-badge">
+            <span id="weather-rain-icon" class="rain-badge-icon"></span>
+            <span id="weather-rain-text" class="tabular">降雨 --%</span>
+          </div>
+        </div>
+
+        <div id="weather-daily" class="weather-daily"></div>
+      </section>
+
+      <!-- Phone-Style App Launcher -->
+      <section id="launcher-card" class="card launcher-card" data-module="launcher">
+        <div class="section-header">
+          <span class="section-title">應用程式</span>
+          <div class="section-actions">
+            <button id="launcher-add-btn" class="icon-btn" type="button" title="新增捷徑或資料夾">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+            </button>
+            <button class="icon-btn detach-btn" data-detach="launcher" type="button" title="單獨拉出成獨立泡泡">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M15 3h6v6"/><path d="M10 14L21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div id="app-grid" class="app-grid"></div>
+        <div id="drop-hint" class="drop-hint hidden">放開以加入本機程式或資料夾</div>
+      </section>
+
+      <!-- Minimalist Hardware Monitor Strip -->
+      <section class="card monitor-card" data-module="monitor">
+        <button class="icon-btn detach-btn monitor-detach" data-detach="monitor" type="button" title="單獨拉出成獨立泡泡">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M15 3h6v6"/><path d="M10 14L21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+          </svg>
+        </button>
+        <div class="stat-item">
+          <div class="stat-head">
+            <span class="stat-label">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>
+              </svg>
+              CPU
+            </span>
+            <span id="stat-cpu-val" class="stat-val tabular">--%</span>
+          </div>
+          <div class="stat-bar"><div id="stat-cpu-bar" class="stat-fill" style="width: 0%"></div></div>
+        </div>
+
+        <div class="stat-item">
+          <div class="stat-head">
+            <span class="stat-label">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="7" width="18" height="10" rx="1.5"/><path d="M7 17v2M12 17v2M17 17v2M7 10v4M11 10v4M15 10v4"/>
+              </svg>
+              RAM
+            </span>
+            <span id="stat-ram-val" class="stat-val tabular">--/--G</span>
+          </div>
+          <div class="stat-bar"><div id="stat-ram-bar" class="stat-fill" style="width: 0%"></div></div>
+        </div>
+
+        <div class="stat-item">
+          <div class="stat-head">
+            <span class="stat-label">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="9" cy="12" r="2.5"/><path d="M15 10h3M15 14h3"/>
+              </svg>
+              GPU
+            </span>
+            <span id="stat-gpu-val" class="stat-val tabular">--% · --°</span>
+          </div>
+          <div class="stat-bar"><div id="stat-gpu-bar" class="stat-fill" style="width: 0%"></div></div>
+        </div>
+      </section>
+
+      <!-- Collapsible Quick Notes & Clipboard History Drawer -->
+      <section class="card drawer-card" data-module="drawer">
+        <div class="drawer-header">
+          <div class="segmented-tabs">
+            <button class="tab-btn active" data-tab="notes" type="button">便籤</button>
+            <button class="tab-btn" data-tab="clipboard" type="button">剪貼簿</button>
+          </div>
+          <div class="drawer-actions">
+            <button id="clear-clip-btn" class="text-btn hidden" type="button" title="清除剪貼簿紀錄">清除</button>
+            <button id="drawer-toggle-btn" class="icon-btn" type="button" title="展開/收合">
+              <svg id="drawer-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="6 9 12 15 18 9"/>
+              </svg>
+            </button>
+            <button class="icon-btn detach-btn" data-detach="drawer" type="button" title="單獨拉出成獨立泡泡">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M15 3h6v6"/><path d="M10 14L21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div id="drawer-body" class="drawer-body hidden">
+          <div id="notes-pane" class="drawer-pane"></div>
+          <div id="clipboard-pane" class="drawer-pane hidden"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Hourly Rain Forecast Overlay Modal -->
+    <div id="hourly-modal" class="overlay-modal hidden" tabindex="-1">
+      <div class="modal-backdrop" data-close="hourly"></div>
+      <div class="modal-panel hourly-panel">
+        <div class="modal-header">
+          <span id="hourly-modal-title" class="modal-title">今天 · 逐時降雨預報</span>
+          <div class="modal-header-btns">
+            <span class="esc-hint">ESC</span>
+            <button class="icon-btn" data-close="hourly" type="button" title="關閉 (ESC)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div id="hourly-day-tabs" class="hourly-day-tabs"></div>
+        <div id="hourly-summary" class="hourly-summary tabular"></div>
+        <div id="hourly-list" class="hourly-list"></div>
+      </div>
+    </div>
+
+    <!-- Folder Overlay Modal -->
+    <div id="folder-modal" class="overlay-modal hidden" tabindex="-1">
+      <div class="modal-backdrop" data-close="folder"></div>
+      <div class="modal-panel folder-panel">
+        <div class="modal-header">
+          <input id="folder-title-input" class="folder-title-input" type="text" maxlength="24" />
+          <div class="modal-header-btns">
+            <button id="folder-add-item-btn" class="icon-btn" type="button" title="新增至此資料夾">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+            </button>
+            <button class="icon-btn" data-close="folder" type="button" title="關閉 (ESC)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div id="folder-grid" class="app-grid folder-grid"></div>
+      </div>
+    </div>
+
+    <!-- Add / Edit Item Modal -->
+    <div id="item-modal" class="overlay-modal hidden" tabindex="-1">
+      <div class="modal-backdrop" data-close="item"></div>
+      <div class="modal-panel item-form-panel">
+        <div class="modal-header">
+          <span id="item-modal-title" class="modal-title">新增項目</span>
+          <button class="icon-btn" data-close="item" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
+
+        <div id="item-type-tabs" class="segmented-tabs full-width">
+          <button class="tab-btn active" data-item-type="web" type="button">網頁書籤</button>
+          <button class="tab-btn" data-item-type="local" type="button">本機程式/路徑</button>
+          <button class="tab-btn" data-item-type="folder" type="button">群組資料夾</button>
+        </div>
+
+        <div class="form-fields">
+          <label class="field-label">
+            <span>名稱</span>
+            <input id="item-name-input" class="field-input" type="text" placeholder="顯示名稱" />
+          </label>
+
+          <label id="field-url-wrap" class="field-label">
+            <span>網址 URL</span>
+            <input id="item-url-input" class="field-input" type="text" placeholder="https://example.com" />
+          </label>
+
+          <div id="field-path-wrap" class="field-label hidden">
+            <span>本機路徑</span>
+            <input id="item-path-input" class="field-input" type="text" placeholder="C:\Path\To\App.exe" />
+            <div class="picker-row">
+              <button id="pick-file-btn" class="mini-btn" type="button">選擇檔案</button>
+              <button id="pick-folder-btn" class="mini-btn" type="button">選擇資料夾</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button class="mini-btn" data-close="item" type="button">取消</button>
+          <button id="item-save-btn" class="mini-btn primary" type="button">儲存</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right-Click Context Menu -->
+    <div id="context-menu" class="dropdown-menu context-menu hidden"></div>
+
+    <!-- Subtle Toast -->
+    <div id="toast" class="toast hidden"></div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
