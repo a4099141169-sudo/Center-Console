@@ -64,6 +64,10 @@ THEME_GUIDE_RGB: Dict[str, Tuple[int, int, int]] = {
 }
 
 
+def is_extra_launcher(module_id: Optional[str]) -> bool:
+    return isinstance(module_id, str) and module_id.startswith("launcher_")
+
+
 def _setup_logger() -> logging.Logger:
     os.makedirs(CACHE_DIR, exist_ok=True)
     log_path = os.path.join(CACHE_DIR, "desk_widget.log")
@@ -122,6 +126,15 @@ def _collect_icons_map(launcher: List[Dict[str, Any]], extractor: IconExtractor)
     return icons
 
 
+def _collect_all_launcher_icons(cfg: Dict[str, Any], extractor: IconExtractor) -> Dict[str, str]:
+    icons = _collect_icons_map(cfg.get("launcher", []), extractor)
+    for win in cfg.get("launcher_windows", []):
+        if isinstance(win, dict):
+            extra = _collect_icons_map(win.get("items", []), extractor)
+            icons.update(extra)
+    return icons
+
+
 def _ensure_launcher_icons(config_store: ConfigStore, extractor: IconExtractor) -> bool:
     """Populate missing icons on launcher items; returns True if config changed."""
     changed = False
@@ -147,13 +160,16 @@ def _ensure_launcher_icons(config_store: ConfigStore, extractor: IconExtractor) 
                         item["icon"] = new_icon
                         changed = True
 
-    def _mutate(cfg: Dict[str, Any]) -> None:
-        _process(cfg.get("launcher") or [])
+    def _process_cfg(cfg_obj: Dict[str, Any]) -> None:
+        _process(cfg_obj.get("launcher") or [])
+        for win in cfg_obj.get("launcher_windows") or []:
+            if isinstance(win, dict):
+                _process(win.get("items") or [])
 
     cfg = config_store.get()
-    _process(cfg.get("launcher") or [])
+    _process_cfg(cfg)
     if changed:
-        config_store.update(_mutate)
+        config_store.update(_process_cfg)
     return changed
 
 
@@ -262,6 +278,38 @@ class WidgetManager:
                 self.bump_version("bubbles")
                 return {"ok": True, "shaded": new_shaded, "height": new_h}
 
+            if is_extra_launcher(module_id):
+                lw_list = cfg.get("launcher_windows", [])
+                lw = next((w for w in lw_list if w.get("id") == module_id), None)
+                if lw is None:
+                    return {"ok": False, "error": "找不到指定視窗"}
+                min_w, min_h = MODULE_MIN_SIZES["launcher"]
+                cur_w = max(min_w, int(lw.get("width") or 330))
+                cur_h = int(lw.get("height") or min_h)
+                cur_shaded = bool(lw.get("shaded", False))
+                if not cur_shaded:
+                    exp_h = max(min_h, cur_h)
+                    new_h = SHADED_HEIGHT
+                    new_shaded = True
+                else:
+                    exp_h = max(min_h, int(lw.get("expanded_height") or min_h))
+                    new_h = exp_h
+                    new_shaded = False
+
+                def _upd_extra_shade(d: Dict[str, Any]) -> None:
+                    for item in d.get("launcher_windows", []):
+                        if item.get("id") == module_id:
+                            item.update({"shaded": new_shaded, "expanded_height": exp_h, "height": new_h})
+                            return
+
+                self.config_store.update(_upd_extra_shade)
+                entry = self.bubbles.get(module_id)
+                if entry is not None:
+                    entry[1].set_size(cur_w, new_h, allow_shade=new_shaded)
+                self.bump_version("ui")
+                self.bump_version("bubbles")
+                return {"ok": True, "shaded": new_shaded, "height": new_h}
+
             if module_id not in MODULE_MIN_SIZES:
                 return {"ok": False, "error": "未知模組"}
             b_cfg = cfg.get("bubbles", {}).get(module_id, {})
@@ -299,7 +347,7 @@ class WidgetManager:
 
         with self._lock:
             if clean in ("left", "right"):
-                for mod_id in list(self.bubbles.keys()):
+                for mod_id in [m for m in list(self.bubbles.keys()) if m in MODULE_ORDER]:
                     self.dock_module(mod_id)
 
                 target_w = 356
@@ -573,7 +621,7 @@ class WidgetManager:
 
     def dock_all(self) -> Dict[str, Any]:
         with self._lock:
-            for mod_id in list(self.bubbles.keys()):
+            for mod_id in [m for m in list(self.bubbles.keys()) if m in MODULE_ORDER]:
                 self.dock_module(mod_id)
 
             def _reset_all(d: Dict[str, Any]) -> None:
@@ -596,6 +644,312 @@ class WidgetManager:
             self.bump_version("ui")
             return {"ok": True, "bubbles": updated["bubbles"], "window": updated["window"]}
 
+    def _compute_extra_launcher_pos(
+        self,
+        bw: int,
+        bh: int,
+        cfg: Dict[str, Any],
+        source_module_id: Optional[str] = None,
+    ) -> Tuple[int, int]:
+        wa_left, wa_top, wa_width, wa_height = get_primary_work_area()
+        existing = cfg.get("launcher_windows", [])
+        occupied = {(w.get("x"), w.get("y")) for w in existing if w.get("x") is not None and w.get("y") is not None}
+
+        ref_x: Optional[int] = None
+        ref_y: Optional[int] = None
+        ref_w: int = 330
+
+        if is_extra_launcher(source_module_id):
+            src = next((w for w in existing if w.get("id") == source_module_id), None)
+            if src and src.get("x") is not None and src.get("y") is not None:
+                ref_x = int(src["x"])
+                ref_y = int(src["y"])
+                ref_w = int(src.get("width") or 330)
+        elif source_module_id == "launcher" or cfg.get("bubbles", {}).get("launcher", {}).get("detached"):
+            lb = cfg.get("bubbles", {}).get("launcher", {})
+            if lb.get("x") is not None and lb.get("y") is not None:
+                ref_x = int(lb["x"])
+                ref_y = int(lb["y"])
+                ref_w = int(lb.get("width") or 330)
+
+        if ref_x is None or ref_y is None:
+            win_cfg = cfg.get("window", {})
+            ref_x = int(win_cfg.get("x") or wa_left + 20)
+            ref_y = int(win_cfg.get("y") or wa_top + 20)
+            ref_w = int(win_cfg.get("width") or 356)
+
+        cand_x = ref_x + ref_w + 14
+        cand_y = ref_y
+        if cand_x + bw > wa_left + wa_width:
+            cand_x = ref_x - bw - 14
+        if cand_x < wa_left:
+            cand_x = wa_left + 24 + (len(existing) % 6) * 28
+            cand_y = wa_top + 24 + (len(existing) % 6) * 28
+
+        for _ in range(12):
+            cx = max(wa_left + 8, min(int(cand_x), wa_left + wa_width - bw - 8))
+            cy = max(wa_top + 8, min(int(cand_y), wa_top + wa_height - bh - 8))
+            if (cx, cy) not in occupied:
+                return (cx, cy)
+            cand_x += 28
+            cand_y += 28
+
+        return (
+            max(wa_left + 8, min(int(cand_x), wa_left + wa_width - bw - 8)),
+            max(wa_top + 8, min(int(cand_y), wa_top + wa_height - bh - 8)),
+        )
+
+    def _open_extra_launcher_window(self, win_id: str) -> bool:
+        with self._lock:
+            if win_id in self.bubbles:
+                return True
+            cfg = self.config_store.get()
+            entry_cfg = next(
+                (w for w in cfg.get("launcher_windows", []) if w.get("id") == win_id),
+                None,
+            )
+            if entry_cfg is None:
+                return False
+
+            min_w, min_h = MODULE_MIN_SIZES["launcher"]
+            bw = max(min_w, int(entry_cfg.get("width") or 330))
+            b_shaded = bool(entry_cfg.get("shaded", False))
+            exp_bh = max(min_h, int(entry_cfg.get("expanded_height") or entry_cfg.get("height") or 288))
+            bh = SHADED_HEIGHT if b_shaded else exp_bh
+
+            wa_left, wa_top, wa_width, wa_height = get_primary_work_area()
+            if entry_cfg.get("x") is not None and entry_cfg.get("y") is not None:
+                bx = max(wa_left, min(int(entry_cfg["x"]), wa_left + wa_width - min(bw, 120)))
+                by = max(wa_top, min(int(entry_cfg["y"]), wa_top + wa_height - min(bh, 80)))
+            else:
+                bx, by = self._compute_extra_launcher_pos(bw, bh, cfg, None)
+
+            def _sync_pos(d: Dict[str, Any]) -> None:
+                for w in d.get("launcher_windows", []):
+                    if w.get("id") == win_id:
+                        w.update(
+                            {
+                                "x": bx,
+                                "y": by,
+                                "width": bw,
+                                "height": bh,
+                                "expanded_height": exp_bh,
+                                "shaded": b_shaded,
+                            }
+                        )
+                        return
+
+            self.config_store.update(_sync_pos)
+            blur_flag = bool(cfg.get("ui", {}).get("glass_blur", False))
+            title = str(entry_cfg.get("title") or "應用程式")
+
+            b_ctrl = DesktopWindowController(min_width=min_w, min_height=min_h)
+            b_api = WindowAPI(self, mode="bubble", module_id=win_id, controller=b_ctrl)
+            b_win = webview.create_window(
+                f"Center Console - {title}",
+                html=_load_bundled_html("bubble", win_id),
+                js_api=b_api,
+                width=bw,
+                height=bh,
+                x=bx,
+                y=by,
+                min_size=(min_w, 36),
+                frameless=True,
+                easy_drag=False,
+                resizable=True,
+                transparent=True,
+                on_top=False,
+            )
+            b_api.attach_window(b_win)
+
+            def _on_b_before_show() -> None:
+                if b_win.native is not None:
+                    b_ctrl.prepare_before_show(b_win.native)
+
+            def _on_b_bounds(nx: int, ny: int, nw: int, nh: int) -> None:
+                def _save_lw(d: Dict[str, Any]) -> None:
+                    for w in d.get("launcher_windows", []):
+                        if w.get("id") == win_id:
+                            w.update({"x": nx, "y": ny, "width": nw, "height": nh})
+                            if not w.get("shaded", False) and nh >= min_h:
+                                w["expanded_height"] = nh
+                            return
+
+                self.config_store.update(_save_lw)
+
+            b_attached = False
+
+            def _attach_bubble() -> None:
+                nonlocal b_attached
+                if b_win.native is not None and not b_attached:
+                    b_attached = True
+                    b_ctrl.attach(b_win.native, on_bounds_callback=_on_b_bounds, glass_blur=blur_flag)
+
+            def _on_b_dropped(e: Dict[str, Any]) -> None:
+                files = ((e or {}).get("dataTransfer") or {}).get("files") or []
+                paths = [
+                    f.get("pywebviewFullPath")
+                    for f in files
+                    if isinstance(f, dict) and f.get("pywebviewFullPath")
+                ]
+                if paths:
+                    threading.Thread(
+                        target=b_api.handle_dropped_paths, args=(paths,), daemon=True
+                    ).start()
+
+            b_api.set_drop_callback(_on_b_dropped)
+
+            def _on_b_closed() -> None:
+                b_ctrl.detach()
+                with self._lock:
+                    if not self._shutting_down:
+                        self.bubbles.pop(win_id, None)
+
+            b_win.events.before_show += _on_b_before_show
+            b_win.events.shown += _attach_bubble
+            b_win.events.loaded += _attach_bubble
+            b_win.events.closed += _on_b_closed
+
+            self.bubbles[win_id] = (b_win, b_ctrl, b_api)
+            self.logger.info(
+                "Opened extra launcher window id=%s title=%s pos=(%s,%s) size=(%s,%s)",
+                win_id,
+                title,
+                bx,
+                by,
+                bw,
+                bh,
+            )
+            return True
+
+    def create_launcher_window(
+        self, title: Optional[str] = None, source_module_id: Optional[str] = None
+    ) -> Dict[str, Any]:
+        with self._lock:
+            cfg = self.config_store.get()
+            existing = cfg.get("launcher_windows", [])
+            used_titles = {str(cfg.get("launcher_title") or "應用程式")}
+            used_titles.update(str(w.get("title") or "") for w in existing)
+
+            clean_title = str(title or "").strip()[:24]
+            if not clean_title:
+                idx = len(existing) + 2
+                while f"應用程式 {idx}" in used_titles:
+                    idx += 1
+                clean_title = f"應用程式 {idx}"
+
+            win_id = f"launcher_{uuid.uuid4().hex[:8]}"
+            bw, bh = 330, 288
+            bx, by = self._compute_extra_launcher_pos(bw, bh, cfg, source_module_id)
+
+            new_entry: Dict[str, Any] = {
+                "id": win_id,
+                "title": clean_title,
+                "items": [],
+                "x": bx,
+                "y": by,
+                "width": bw,
+                "height": bh,
+                "shaded": False,
+                "expanded_height": bh,
+            }
+
+            updated = self.config_store.update(
+                lambda d: d.setdefault("launcher_windows", []).append(new_entry)
+            )
+            self._open_extra_launcher_window(win_id)
+            self.bump_version("launcher")
+            self.bump_version("bubbles")
+            return {
+                "ok": True,
+                "window": new_entry,
+                "launcher_windows": updated.get("launcher_windows", []),
+            }
+
+    def delete_launcher_window(self, win_id: str) -> Dict[str, Any]:
+        if not is_extra_launcher(win_id):
+            return {"ok": False, "error": "無法刪除主應用程式模組"}
+
+        with self._lock:
+            updated = self.config_store.update(
+                lambda d: d.update(
+                    {
+                        "launcher_windows": [
+                            w for w in d.get("launcher_windows", []) if w.get("id") != win_id
+                        ]
+                    }
+                )
+            )
+            entry = self.bubbles.pop(win_id, None)
+            self.bump_version("launcher")
+            self.bump_version("bubbles")
+
+        if entry is not None:
+            b_win, b_ctrl, _ = entry
+
+            def _close_later() -> None:
+                try:
+                    b_ctrl.detach()
+                    b_win.destroy()
+                except Exception:
+                    pass
+
+            threading.Timer(0.06, _close_later).start()
+            self.logger.info("Deleted extra launcher window id=%s", win_id)
+
+        return {"ok": True, "launcher_windows": updated.get("launcher_windows", [])}
+
+    def rename_launcher_window(self, board_id: Optional[str], title: str) -> Dict[str, Any]:
+        clean = str(title or "").strip()[:24] or "應用程式"
+        with self._lock:
+            if is_extra_launcher(board_id):
+                found = False
+
+                def _ren_extra(d: Dict[str, Any]) -> None:
+                    nonlocal found
+                    for w in d.get("launcher_windows", []):
+                        if w.get("id") == board_id:
+                            w["title"] = clean
+                            found = True
+                            return
+
+                updated = self.config_store.update(_ren_extra)
+                if not found:
+                    return {"ok": False, "error": "找不到指定視窗"}
+            else:
+                updated = self.config_store.update(lambda d: d.update({"launcher_title": clean}))
+
+            self.bump_version("launcher")
+            self.bump_version("bubbles")
+            return {
+                "ok": True,
+                "title": clean,
+                "launcher_title": updated.get("launcher_title", "應用程式"),
+                "launcher_windows": updated.get("launcher_windows", []),
+            }
+
+    def reconcile_extra_launcher_windows(self) -> None:
+        with self._lock:
+            cfg = self.config_store.get()
+            desired_ids = {w["id"] for w in cfg.get("launcher_windows", []) if isinstance(w, dict) and w.get("id")}
+            open_extra_ids = [mid for mid in list(self.bubbles.keys()) if is_extra_launcher(mid)]
+
+            for mid in open_extra_ids:
+                if mid not in desired_ids:
+                    entry = self.bubbles.pop(mid, None)
+                    if entry is not None:
+                        b_win, b_ctrl, _ = entry
+                        try:
+                            b_ctrl.detach()
+                            b_win.destroy()
+                        except Exception:
+                            pass
+
+            for win in cfg.get("launcher_windows", []):
+                wid = win.get("id")
+                if wid and wid not in self.bubbles:
+                    self._open_extra_launcher_window(wid)
+
     def restore_detached_bubbles(self) -> None:
         cfg = self.config_store.get()
         bubbles_cfg = cfg.get("bubbles", {})
@@ -606,6 +960,11 @@ class WidgetManager:
                     self.config_store.update(lambda d: d["bubbles"]["clock"].update({"detached": False}))
                     continue
                 self.detach_module(mod_id)
+
+        for win in cfg.get("launcher_windows", []):
+            wid = win.get("id") if isinstance(win, dict) else None
+            if wid:
+                self._open_extra_launcher_window(wid)
 
     def repin_all(self) -> None:
         if self.main_controller is not None:
@@ -677,7 +1036,7 @@ class WindowAPI:
             "weather": self._mgr.weather.get_cached(),
             "stats": self._mgr.monitor.get_stats(),
             "autostart": is_autostart_enabled(),
-            "icons": _collect_icons_map(cfg.get("launcher", []), self._mgr.extractor),
+            "icons": _collect_all_launcher_icons(cfg, self._mgr.extractor),
             "versions": self._mgr.get_versions(),
         }
 
@@ -696,7 +1055,9 @@ class WindowAPI:
         if cv.get("launcher") != cur["launcher"]:
             cfg = self._mgr.config_store.get()
             out["launcher"] = cfg.get("launcher", [])
-            out["icons"] = _collect_icons_map(out["launcher"], self._mgr.extractor)
+            out["launcher_title"] = cfg.get("launcher_title", "應用程式")
+            out["launcher_windows"] = cfg.get("launcher_windows", [])
+            out["icons"] = _collect_all_launcher_icons(cfg, self._mgr.extractor)
         if cv.get("ui") != cur["ui"]:
             if cfg is None:
                 cfg = self._mgr.config_store.get()
@@ -707,6 +1068,8 @@ class WindowAPI:
             if cfg is None:
                 cfg = self._mgr.config_store.get()
             out["bubbles"] = cfg.get("bubbles", {})
+            out["launcher_title"] = cfg.get("launcher_title", "應用程式")
+            out["launcher_windows"] = cfg.get("launcher_windows", [])
             if "window" not in out:
                 out["window"] = cfg.get("window", {})
         return out
@@ -745,7 +1108,14 @@ class WindowAPI:
         if cfg.get("ui", {}).get("locked", False):
             return {"ok": False, "locked": True}
         if self._mode == "bubble" and self._module_id:
-            if cfg.get("bubbles", {}).get(self._module_id, {}).get("shaded", False):
+            if is_extra_launcher(self._module_id):
+                lw = next(
+                    (w for w in cfg.get("launcher_windows", []) if w.get("id") == self._module_id),
+                    None,
+                )
+                if lw and lw.get("shaded", False):
+                    return {"ok": False, "shaded": True}
+            elif cfg.get("bubbles", {}).get(self._module_id, {}).get("shaded", False):
                 return {"ok": False, "shaded": True}
         else:
             if cfg.get("window", {}).get("shaded", False):
@@ -790,6 +1160,17 @@ class WindowAPI:
     def dock_all(self) -> Dict[str, Any]:
         return self._mgr.dock_all()
 
+    def create_launcher_window(self, title: Optional[str] = None) -> Dict[str, Any]:
+        return self._mgr.create_launcher_window(title=title, source_module_id=self._module_id)
+
+    def delete_launcher_window(self, win_id: Optional[str] = None) -> Dict[str, Any]:
+        target = str(win_id or self._module_id or "")
+        return self._mgr.delete_launcher_window(target)
+
+    def rename_launcher_window(self, title: str, board_id: Optional[str] = None) -> Dict[str, Any]:
+        target = board_id if board_id is not None else self._board_id()
+        return self._mgr.rename_launcher_window(target, title)
+
     def refresh_weather(self) -> Dict[str, Any]:
         return self._mgr.weather.refresh()
 
@@ -810,10 +1191,36 @@ class WindowAPI:
     def set_active_folder(self, folder_id: Optional[str]) -> None:
         self._active_folder_id = folder_id or None
 
-    def _find_item(
-        self, cfg: Dict[str, Any], item_id: str, folder_id: Optional[str] = None
+    def _board_id(self) -> str:
+        return self._module_id if is_extra_launcher(self._module_id) else "launcher"
+
+    def _get_board_list(
+        self, cfg: Dict[str, Any], board_id: Optional[str] = None
+    ) -> Optional[List[Dict[str, Any]]]:
+        bid = board_id if board_id is not None else self._board_id()
+        if is_extra_launcher(bid):
+            for w in cfg.get("launcher_windows", []):
+                if w.get("id") == bid:
+                    return w.setdefault("items", [])
+            return None
+        return cfg.setdefault("launcher", [])
+
+    def _set_board_list(
+        self, cfg: Dict[str, Any], items: List[Dict[str, Any]], board_id: Optional[str] = None
+    ) -> bool:
+        bid = board_id if board_id is not None else self._board_id()
+        if is_extra_launcher(bid):
+            for w in cfg.get("launcher_windows", []):
+                if w.get("id") == bid:
+                    w["items"] = items
+                    return True
+            return False
+        cfg["launcher"] = items
+        return True
+
+    def _find_item_in_list(
+        self, launcher: List[Dict[str, Any]], item_id: str, folder_id: Optional[str] = None
     ) -> Optional[Dict[str, Any]]:
-        launcher = cfg.get("launcher", [])
         if folder_id:
             for entry in launcher:
                 if entry.get("id") == folder_id and entry.get("type") == "folder":
@@ -828,6 +1235,24 @@ class WindowAPI:
                 for child in entry.get("items", []):
                     if child.get("id") == item_id:
                         return child
+        return None
+
+    def _find_item(
+        self, cfg: Dict[str, Any], item_id: str, folder_id: Optional[str] = None
+    ) -> Optional[Dict[str, Any]]:
+        board = self._get_board_list(cfg)
+        if board is not None:
+            found = self._find_item_in_list(board, item_id, folder_id)
+            if found is not None:
+                return found
+        # Fallback search across all boards
+        found = self._find_item_in_list(cfg.get("launcher", []), item_id, folder_id)
+        if found is not None:
+            return found
+        for w in cfg.get("launcher_windows", []):
+            found = self._find_item_in_list(w.get("items", []), item_id, folder_id)
+            if found is not None:
+                return found
         return None
 
     def launch_item(self, item_id: str, folder_id: Optional[str] = None) -> Dict[str, Any]:
@@ -918,19 +1343,24 @@ class WindowAPI:
         return {
             "ok": True,
             "launcher": cfg.get("launcher", []),
-            "icons": _collect_icons_map(cfg.get("launcher", []), self._mgr.extractor),
+            "launcher_title": cfg.get("launcher_title", "應用程式"),
+            "launcher_windows": cfg.get("launcher_windows", []),
+            "icons": _collect_all_launcher_icons(cfg, self._mgr.extractor),
         }
 
     def add_launcher_item(self, payload: Dict[str, Any], folder_id: Optional[str] = None) -> Dict[str, Any]:
         new_item = self._build_launcher_payload(payload)
 
         def _mutate(cfg: Dict[str, Any]) -> None:
+            board = self._get_board_list(cfg)
+            if board is None:
+                return
             if folder_id and new_item["type"] != "folder":
-                for entry in cfg["launcher"]:
+                for entry in board:
                     if entry.get("id") == folder_id and entry.get("type") == "folder":
                         entry.setdefault("items", []).append(new_item)
                         return
-            cfg["launcher"].append(new_item)
+            board.append(new_item)
 
         updated = self._mgr.config_store.update(_mutate)
         self._mgr.bump_version("launcher")
@@ -942,9 +1372,12 @@ class WindowAPI:
             return {"ok": False, "error": "缺少項目 ID"}
 
         def _mutate(cfg: Dict[str, Any]) -> None:
-            target_list = cfg["launcher"]
+            board = self._get_board_list(cfg)
+            if board is None:
+                return
+            target_list = board
             if folder_id:
-                for entry in cfg["launcher"]:
+                for entry in board:
                     if entry.get("id") == folder_id and entry.get("type") == "folder":
                         target_list = entry.setdefault("items", [])
                         break
@@ -964,12 +1397,15 @@ class WindowAPI:
 
     def delete_launcher_item(self, item_id: str, folder_id: Optional[str] = None) -> Dict[str, Any]:
         def _mutate(cfg: Dict[str, Any]) -> None:
+            board = self._get_board_list(cfg)
+            if board is None:
+                return
             if folder_id:
-                for entry in cfg["launcher"]:
+                for entry in board:
                     if entry.get("id") == folder_id and entry.get("type") == "folder":
                         entry["items"] = [c for c in entry.get("items", []) if c.get("id") != item_id]
                         return
-            cfg["launcher"] = [c for c in cfg["launcher"] if c.get("id") != item_id]
+            self._set_board_list(cfg, [c for c in board if c.get("id") != item_id])
 
         updated = self._mgr.config_store.update(_mutate)
         self._mgr.bump_version("launcher")
@@ -992,7 +1428,53 @@ class WindowAPI:
         return self._launcher_response(updated)
 
     def reorder_launcher(self, launcher_list: List[Dict[str, Any]]) -> Dict[str, Any]:
-        updated = self._mgr.config_store.update(lambda cfg: cfg.update({"launcher": launcher_list}))
+        updated = self._mgr.config_store.update(lambda cfg: self._set_board_list(cfg, launcher_list))
+        self._mgr.bump_version("launcher")
+        return self._launcher_response(updated)
+
+    def move_launcher_item_to_board(
+        self,
+        item_id: str,
+        source_folder_id: Optional[str],
+        target_board_id: str,
+    ) -> Dict[str, Any]:
+        src_board_id = self._board_id()
+        tgt_board_id = str(target_board_id or "launcher")
+        if src_board_id == tgt_board_id:
+            return self._launcher_response(self._mgr.config_store.get())
+
+        moved_ok = False
+
+        def _mutate(cfg: Dict[str, Any]) -> None:
+            nonlocal moved_ok
+            src_board = self._get_board_list(cfg, src_board_id)
+            tgt_board = self._get_board_list(cfg, tgt_board_id)
+            if src_board is None or tgt_board is None:
+                return
+
+            moved_item = None
+            if source_folder_id:
+                for entry in src_board:
+                    if entry.get("id") == source_folder_id and entry.get("type") == "folder":
+                        children = entry.get("items", [])
+                        for idx, c in enumerate(children):
+                            if c.get("id") == item_id:
+                                moved_item = children.pop(idx)
+                                break
+                        break
+            else:
+                for idx, entry in enumerate(src_board):
+                    if entry.get("id") == item_id:
+                        moved_item = src_board.pop(idx)
+                        break
+
+            if moved_item is not None:
+                tgt_board.append(moved_item)
+                moved_ok = True
+
+        updated = self._mgr.config_store.update(_mutate)
+        if not moved_ok:
+            return {"ok": False, "error": "移動項目失敗"}
         self._mgr.bump_version("launcher")
         return self._launcher_response(updated)
 
@@ -1063,6 +1545,7 @@ class WindowAPI:
         weather_data = self._mgr.weather.update_location(
             w_cfg["location_name"], w_cfg["lat"], w_cfg["lon"]
         )
+        self._mgr.reconcile_extra_launcher_windows()
         self._mgr.bump_version("launcher")
         self._mgr.bump_version("ui")
         self._mgr.bump_version("bubbles")
@@ -1070,7 +1553,7 @@ class WindowAPI:
             "ok": True,
             "config": cfg,
             "weather": weather_data,
-            "icons": _collect_icons_map(cfg.get("launcher", []), self._mgr.extractor),
+            "icons": _collect_all_launcher_icons(cfg, self._mgr.extractor),
         }
 
     def handle_dropped_paths(self, paths: List[str]) -> None:
@@ -1092,12 +1575,15 @@ class WindowAPI:
         target_folder = self._active_folder_id
 
         def _mutate(cfg: Dict[str, Any]) -> None:
+            board = self._get_board_list(cfg)
+            if board is None:
+                return
             if target_folder:
-                for entry in cfg["launcher"]:
+                for entry in board:
                     if entry.get("id") == target_folder and entry.get("type") == "folder":
                         entry.setdefault("items", []).extend(new_items)
                         return
-            cfg["launcher"].extend(new_items)
+            board.extend(new_items)
 
         self._mgr.config_store.update(_mutate)
         self._mgr.bump_version("launcher")

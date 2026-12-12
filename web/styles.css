@@ -343,6 +343,19 @@ html, body {
   display: inline-flex !important;
 }
 
+.app-shell.extra-launcher-mode .bubble-dock-btn {
+  display: none !important;
+}
+
+.app-shell.extra-launcher-mode .bubble-close-btn {
+  display: inline-flex !important;
+}
+
+.bubble-close-btn:hover {
+  color: var(--accent-danger);
+  background: rgba(255, 140, 148, 0.16);
+}
+
 .app-shell.bubble-mode .main-stack {
   padding: 2px 8px 8px;
 }
@@ -856,6 +869,80 @@ html, body {
   letter-spacing: 0.02em;
 }
 
+.launcher-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.launcher-title-editable {
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-radius: 5px;
+  padding: 1px 4px;
+  margin-left: -4px;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.launcher-title-editable:hover {
+  background: rgba(255, 255, 255, 0.10);
+  color: var(--text-primary);
+}
+
+.launcher-rename-btn {
+  width: 20px;
+  height: 20px;
+  opacity: 0.34;
+  flex-shrink: 0;
+}
+
+.launcher-rename-btn svg {
+  width: 12px;
+  height: 12px;
+}
+
+.launcher-title-wrap:hover .launcher-rename-btn,
+.launcher-rename-btn:hover {
+  opacity: 0.95;
+}
+
+.launcher-title-input {
+  width: 148px;
+  max-width: 100%;
+  background: rgba(0, 0, 0, 0.36);
+  border: 1px solid var(--neon-color);
+  border-radius: 6px;
+  padding: 2px 6px;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.confirm-desc {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.mini-btn.danger {
+  background: rgba(255, 110, 125, 0.22);
+  border-color: rgba(255, 140, 148, 0.55);
+  color: #ffd7db;
+}
+
+.mini-btn.danger:hover {
+  background: rgba(255, 110, 125, 0.36);
+  border-color: var(--accent-danger);
+}
+
 .app-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(66px, 1fr));
@@ -1219,6 +1306,10 @@ html, body {
   position: fixed;
   z-index: 60;
   min-width: 168px;
+  max-height: calc(100vh - 20px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
   padding: 5px;
   border-radius: 12px;
   background: rgba(16, 20, 30, 0.92);
@@ -1230,14 +1321,29 @@ html, body {
   gap: 2px;
 }
 
+.dropdown-menu::-webkit-scrollbar {
+  width: 4px;
+}
+
+.dropdown-menu::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+}
+
+.dropdown-menu::-webkit-scrollbar-track {
+  background: transparent;
+}
+
 #menu-dropdown {
   position: absolute;
   top: 30px;
   right: 10px;
+  max-height: calc(100vh - 46px);
 }
 
 .menu-item {
   width: 100%;
+  flex-shrink: 0;
   border: none;
   background: transparent;
   color: var(--text-primary);
@@ -1281,6 +1387,7 @@ html, body {
 
 .menu-divider {
   height: 1px;
+  flex-shrink: 0;
   background: var(--border-subtle);
   margin: 3px 4px;
 }

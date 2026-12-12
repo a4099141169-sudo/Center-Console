@@ -118,6 +118,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
         {"time": "16:00", "label": "上班"},
     ],
     "launcher": [],
+    "launcher_title": "應用程式",
+    "launcher_windows": [],
     "notes": [
         {
             "id": "n1",
@@ -200,6 +202,57 @@ def _sanitize_launcher_item(raw: Any) -> Dict[str, Any] | None:
     return None
 
 
+def _sanitize_launcher_window(raw: Any) -> Dict[str, Any] | None:
+    if not isinstance(raw, dict):
+        return None
+    raw_id = str(raw.get("id") or "").strip()
+    if not raw_id or not raw_id.startswith("launcher_"):
+        win_id = f"launcher_{uuid.uuid4().hex[:8]}"
+    else:
+        win_id = raw_id
+    title = str(raw.get("title") or "").strip()[:24] or "應用程式"
+
+    raw_items = raw.get("items")
+    items: List[Dict[str, Any]] = []
+    if isinstance(raw_items, list):
+        for item in raw_items:
+            s = _sanitize_launcher_item(item)
+            if s:
+                items.append(s)
+
+    entry: Dict[str, Any] = {
+        "id": win_id,
+        "title": title,
+        "items": items,
+        "x": None,
+        "y": None,
+        "width": 330,
+        "height": 288,
+        "shaded": False,
+        "expanded_height": 288,
+    }
+    for coord in ("x", "y"):
+        cv = raw.get(coord)
+        if isinstance(cv, (int, float)) and not isinstance(cv, bool):
+            entry[coord] = int(cv)
+        elif cv is None:
+            entry[coord] = None
+    bw = raw.get("width")
+    if isinstance(bw, (int, float)) and not isinstance(bw, bool) and bw >= 200:
+        entry["width"] = int(bw)
+    bh = raw.get("height")
+    if isinstance(bh, (int, float)) and not isinstance(bh, bool) and bh >= 34:
+        entry["height"] = int(bh)
+    if isinstance(raw.get("shaded"), bool):
+        entry["shaded"] = raw["shaded"]
+    beh = raw.get("expanded_height")
+    if isinstance(beh, (int, float)) and not isinstance(beh, bool) and beh >= 80:
+        entry["expanded_height"] = int(beh)
+    elif not entry["shaded"] and entry["height"] >= 80:
+        entry["expanded_height"] = entry["height"]
+    return entry
+
+
 def merge_and_validate_config(raw: Any) -> Dict[str, Any]:
     """Safely merge raw loaded JSON into the validated schema."""
     base = get_default_config()
@@ -266,6 +319,19 @@ def merge_and_validate_config(raw: Any) -> Dict[str, Any]:
             if s:
                 sanitized_list.append(s)
         base["launcher"] = sanitized_list
+
+    if isinstance(raw.get("launcher_title"), str) and raw["launcher_title"].strip():
+        base["launcher_title"] = raw["launcher_title"].strip()[:24]
+
+    if isinstance(raw.get("launcher_windows"), list):
+        sanitized_wins = []
+        seen_ids = set()
+        for w_raw in raw["launcher_windows"]:
+            sw = _sanitize_launcher_window(w_raw)
+            if sw and sw["id"] not in seen_ids:
+                seen_ids.add(sw["id"])
+                sanitized_wins.append(sw)
+        base["launcher_windows"] = sanitized_wins
 
     # Notes (always preserve 3 slots)
     notes = raw.get("notes")

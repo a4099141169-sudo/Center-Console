@@ -41,6 +41,11 @@
             <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/>
           </svg>
         </button>
+        <button id="bubble-close-btn" class="icon-btn bubble-close-btn hidden" type="button" title="刪除此應用程式視窗">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
         <button id="menu-btn" class="icon-btn subtle" type="button" title="選單">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
             <circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/>
@@ -104,6 +109,12 @@
           <span>四角排版（展開 5 泡泡）</span>
         </button>
         <div class="menu-divider"></div>
+        <button class="menu-item" data-action="new-launcher-window">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="14" height="12" rx="2"/><path d="M7 20h12a2 2 0 0 0 2-2V8"/><line x1="10" y1="7.5" x2="10" y2="12.5"/><line x1="7.5" y1="10" x2="12.5" y2="10"/>
+          </svg>
+          <span>新增應用程式視窗</span>
+        </button>
         <button class="menu-item" data-action="detach-all">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
             <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>
@@ -251,8 +262,21 @@
       <!-- Phone-Style App Launcher -->
       <section id="launcher-card" class="card launcher-card" data-module="launcher">
         <div class="section-header">
-          <span class="section-title">應用程式</span>
+          <div class="launcher-title-wrap">
+            <span id="launcher-section-title" class="section-title launcher-title-editable" title="點擊重新命名">應用程式</span>
+            <input id="launcher-title-input" class="launcher-title-input hidden" type="text" maxlength="24" />
+            <button id="launcher-rename-btn" class="icon-btn launcher-rename-btn" type="button" title="重新命名此視窗">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/>
+              </svg>
+            </button>
+          </div>
           <div class="section-actions">
+            <button id="launcher-new-window-btn" class="icon-btn" type="button" title="新增另一個獨立應用程式視窗">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="14" height="12" rx="2"/><path d="M7 20h12a2 2 0 0 0 2-2V8"/><line x1="10" y1="7.5" x2="10" y2="12.5"/><line x1="7.5" y1="10" x2="12.5" y2="10"/>
+              </svg>
+            </button>
             <button id="launcher-add-btn" class="icon-btn" type="button" title="新增捷徑或資料夾">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
                 <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
@@ -432,6 +456,26 @@
         <div class="modal-footer">
           <button class="mini-btn" data-close="item" type="button">取消</button>
           <button id="item-save-btn" class="mini-btn primary" type="button">儲存</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Confirm Delete Extra Launcher Window Modal -->
+    <div id="delete-window-modal" class="overlay-modal hidden" tabindex="-1">
+      <div class="modal-backdrop" data-close="delete-window"></div>
+      <div class="modal-panel confirm-panel">
+        <div class="modal-header">
+          <span class="modal-title">刪除應用程式視窗</span>
+          <button class="icon-btn" data-close="delete-window" type="button" title="關閉 (ESC)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+              <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
+        <p id="delete-window-desc" class="confirm-desc"></p>
+        <div class="modal-footer">
+          <button class="mini-btn" data-close="delete-window" type="button">取消</button>
+          <button id="confirm-delete-window-btn" class="mini-btn danger" type="button">刪除視窗</button>
         </div>
       </div>
     </div>

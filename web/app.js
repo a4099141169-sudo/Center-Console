@@ -2,6 +2,12 @@
   "use strict";
 
   const WINDOW_MODE = window.__DESK_WIDGET_MODE__ || { mode: "main", moduleId: null };
+  const IS_EXTRA_LAUNCHER =
+    WINDOW_MODE.mode === "bubble" &&
+    typeof WINDOW_MODE.moduleId === "string" &&
+    WINDOW_MODE.moduleId.startsWith("launcher_");
+  const EFFECTIVE_MODULE = IS_EXTRA_LAUNCHER ? "launcher" : WINDOW_MODE.moduleId;
+  const CURRENT_BOARD_ID = IS_EXTRA_LAUNCHER ? WINDOW_MODE.moduleId : "launcher";
   const MODULE_TITLES = {
     clock: "時鐘",
     weather: "天氣",
@@ -409,6 +415,53 @@
   }
 
   /* ================= App Launcher ================= */
+  function getCurrentLauncherWindowObj() {
+    if (!IS_EXTRA_LAUNCHER || !state.config) return null;
+    const wins = state.config.launcher_windows || [];
+    return wins.find((w) => w.id === WINDOW_MODE.moduleId) || null;
+  }
+
+  function getCurrentLauncherTitle() {
+    if (IS_EXTRA_LAUNCHER) {
+      const obj = getCurrentLauncherWindowObj();
+      return (obj && obj.title) || "應用程式";
+    }
+    return (state.config && state.config.launcher_title) || "應用程式";
+  }
+
+  function getCurrentLauncherItems() {
+    if (IS_EXTRA_LAUNCHER) {
+      const obj = getCurrentLauncherWindowObj();
+      return (obj && Array.isArray(obj.items)) ? obj.items : [];
+    }
+    return (state.config && state.config.launcher) || [];
+  }
+
+  function getAllLauncherBoards() {
+    const boards = [
+      {
+        id: "launcher",
+        title: (state.config && state.config.launcher_title) || "應用程式",
+      },
+    ];
+    const extras = (state.config && state.config.launcher_windows) || [];
+    extras.forEach((w) => {
+      if (w && w.id) {
+        boards.push({ id: w.id, title: w.title || "應用程式" });
+      }
+    });
+    return boards;
+  }
+
+  function applyLauncherResponse(res) {
+    if (!res || !state.config) return;
+    if (Array.isArray(res.launcher)) state.config.launcher = res.launcher;
+    if (typeof res.launcher_title === "string") state.config.launcher_title = res.launcher_title;
+    if (Array.isArray(res.launcher_windows)) state.config.launcher_windows = res.launcher_windows;
+    if (res.icons) state.icons = Object.assign({}, state.icons, res.icons);
+    renderLauncher();
+  }
+
   function buildTileHtml(item, folderId = null) {
     const fidAttr = folderId ? `data-folder-id="${escapeHtml(folderId)}"` : "";
     if (item.type === "folder") {
@@ -442,10 +495,24 @@
   }
 
   function renderLauncher() {
+    const title = getCurrentLauncherTitle();
+    const titleEl = document.getElementById("launcher-section-title");
+    if (titleEl) titleEl.textContent = title;
+    if (WINDOW_MODE.mode === "bubble" && EFFECTIVE_MODULE === "launcher") {
+      const bubbleTitleEl = document.getElementById("bubble-title");
+      if (bubbleTitleEl) bubbleTitleEl.textContent = title;
+    }
+
     const grid = document.getElementById("app-grid");
-    const items = (state.config && state.config.launcher) || [];
-    grid.innerHTML = items.map((item) => buildTileHtml(item, null)).join("");
-    bindGridTiles(grid, null);
+    const items = getCurrentLauncherItems();
+    if (items.length > 0) {
+      grid.innerHTML = items.map((item) => buildTileHtml(item, null)).join("");
+      bindGridTiles(grid, null);
+    } else if (IS_EXTRA_LAUNCHER) {
+      grid.innerHTML = `<div class="empty-state" style="grid-column: 1 / -1">拖放檔案至此或點擊右上角 + 新增項目</div>`;
+    } else {
+      grid.innerHTML = "";
+    }
 
     if (state.activeFolderId) {
       const folder = items.find((i) => i.id === state.activeFolderId && i.type === "folder");
@@ -454,6 +521,36 @@
       } else {
         closeFolderModal();
       }
+    }
+  }
+
+  function startLauncherTitleEdit() {
+    const titleEl = document.getElementById("launcher-section-title");
+    const inputEl = document.getElementById("launcher-title-input");
+    const btnEl = document.getElementById("launcher-rename-btn");
+    if (!titleEl || !inputEl) return;
+    inputEl.value = getCurrentLauncherTitle();
+    titleEl.classList.add("hidden");
+    if (btnEl) btnEl.classList.add("hidden");
+    inputEl.classList.remove("hidden");
+    inputEl.focus();
+    inputEl.select();
+  }
+
+  async function finishLauncherTitleEdit(save) {
+    const titleEl = document.getElementById("launcher-section-title");
+    const inputEl = document.getElementById("launcher-title-input");
+    const btnEl = document.getElementById("launcher-rename-btn");
+    if (!inputEl || inputEl.classList.contains("hidden")) return;
+    const rawVal = inputEl.value.trim();
+    inputEl.classList.add("hidden");
+    if (titleEl) titleEl.classList.remove("hidden");
+    if (btnEl) btnEl.classList.remove("hidden");
+    if (!save || !rawVal || rawVal === getCurrentLauncherTitle()) return;
+    const res = await api()?.rename_launcher_window(rawVal);
+    if (res && res.ok) {
+      applyLauncherResponse(res);
+      showToast(`已重新命名為「${res.title}」`);
     }
   }
 
@@ -468,7 +565,7 @@
   }
 
   function openFolderModal(folderId) {
-    const items = (state.config && state.config.launcher) || [];
+    const items = getCurrentLauncherItems();
     const folder = items.find((i) => i.id === folderId && i.type === "folder");
     if (!folder) return;
     state.activeFolderId = folderId;
@@ -539,7 +636,7 @@
   }
 
   async function handleTileDrop(srcId, srcFolderId, targetId, targetFolderId) {
-    const launcher = structuredClone((state.config && state.config.launcher) || []);
+    const launcher = structuredClone(getCurrentLauncherItems());
     if (!srcFolderId && !targetFolderId) {
       const srcIdx = launcher.findIndex((x) => x.id === srcId);
       const tgtIdx = launcher.findIndex((x) => x.id === targetId);
@@ -570,14 +667,12 @@
 
     const res = await api()?.reorder_launcher(launcher);
     if (res && res.ok) {
-      state.config.launcher = res.launcher;
-      state.icons = res.icons || state.icons;
-      renderLauncher();
+      applyLauncherResponse(res);
     }
   }
 
   function findLauncherItem(id, folderId) {
-    const launcher = (state.config && state.config.launcher) || [];
+    const launcher = getCurrentLauncherItems();
     if (folderId) {
       const f = launcher.find((x) => x.id === folderId);
       return f && (f.items || []).find((c) => c.id === id);
@@ -587,8 +682,9 @@
 
   function openTileContextMenu(x, y, id, type, folderId) {
     const menu = document.getElementById("context-menu");
-    const launcher = (state.config && state.config.launcher) || [];
+    const launcher = getCurrentLauncherItems();
     const folders = launcher.filter((x) => x.type === "folder");
+    const otherBoards = getAllLauncherBoards().filter((b) => b.id !== CURRENT_BOARD_ID);
 
     const rows = [
       `<button class="menu-item" data-ctx="edit"><span>編輯項目</span></button>`,
@@ -603,11 +699,18 @@
         });
       }
     }
+    if (otherBoards.length > 0) {
+      rows.push(`<div class="menu-divider"></div>`);
+      otherBoards.forEach((b) => {
+        rows.push(`<button class="menu-item" data-ctx="move-board" data-target-board="${escapeHtml(b.id)}"><span>移至視窗「${escapeHtml(b.title)}」</span></button>`);
+      });
+    }
     rows.push(`<div class="menu-divider"></div>`);
     rows.push(`<button class="menu-item danger" data-ctx="delete"><span>刪除</span></button>`);
 
     menu.innerHTML = rows.join("");
     menu.classList.remove("hidden");
+    menu.scrollTop = 0;
 
     const rect = menu.getBoundingClientRect();
     const clampedX = Math.min(x, window.innerWidth - rect.width - 8);
@@ -626,13 +729,11 @@
           showToast("正在更新圖示...");
           const res = await api()?.refresh_item_icon(id, folderId);
           if (res && res.ok) {
-            state.config.launcher = res.launcher;
-            state.icons = res.icons || state.icons;
-            renderLauncher();
+            applyLauncherResponse(res);
             showToast("圖示已更新");
           }
         } else if (act === "move-root") {
-          const next = structuredClone(state.config.launcher);
+          const next = structuredClone(getCurrentLauncherItems());
           const f = next.find((k) => k.id === folderId);
           if (!f) return;
           const idx = (f.items || []).findIndex((c) => c.id === id);
@@ -641,12 +742,11 @@
           next.push(moved);
           const res = await api()?.reorder_launcher(next);
           if (res && res.ok) {
-            state.config.launcher = res.launcher;
-            renderLauncher();
+            applyLauncherResponse(res);
           }
         } else if (act === "move-folder") {
           const tgtFid = btn.dataset.targetFolder;
-          const next = structuredClone(state.config.launcher);
+          const next = structuredClone(getCurrentLauncherItems());
           const srcIdx = next.findIndex((k) => k.id === id);
           const tgtFolder = next.find((k) => k.id === tgtFid);
           if (srcIdx < 0 || !tgtFolder) return;
@@ -655,15 +755,20 @@
           tgtFolder.items.push(moved);
           const res = await api()?.reorder_launcher(next);
           if (res && res.ok) {
-            state.config.launcher = res.launcher;
-            renderLauncher();
+            applyLauncherResponse(res);
+          }
+        } else if (act === "move-board") {
+          const tgtBid = btn.dataset.targetBoard;
+          const res = await api()?.move_launcher_item_to_board(id, folderId, tgtBid);
+          if (res && res.ok) {
+            applyLauncherResponse(res);
+            const targetObj = getAllLauncherBoards().find((b) => b.id === tgtBid);
+            showToast(`已移至「${(targetObj && targetObj.title) || "目標視窗"}」`);
           }
         } else if (act === "delete") {
           const res = await api()?.delete_launcher_item(id, folderId);
           if (res && res.ok) {
-            state.config.launcher = res.launcher;
-            state.icons = res.icons || state.icons;
-            renderLauncher();
+            applyLauncherResponse(res);
           }
         }
       });
@@ -742,9 +847,7 @@
         ? await api()?.update_launcher_item(payload, state.itemModalTargetFolder)
         : await api()?.add_launcher_item(payload, state.itemModalTargetFolder);
       if (res && res.ok) {
-        state.config.launcher = res.launcher;
-        state.icons = res.icons || state.icons;
-        renderLauncher();
+        applyLauncherResponse(res);
         closeItemModal();
       }
     } finally {
@@ -930,7 +1033,10 @@
     const shell = document.getElementById("app-shell");
     if (!shell || !state.config) return;
     let isShaded = false;
-    if (WINDOW_MODE.mode === "bubble") {
+    if (IS_EXTRA_LAUNCHER) {
+      const obj = getCurrentLauncherWindowObj();
+      isShaded = Boolean(obj && obj.shaded);
+    } else if (WINDOW_MODE.mode === "bubble") {
       isShaded = Boolean(
         state.config.bubbles &&
           state.config.bubbles[WINDOW_MODE.moduleId] &&
@@ -946,7 +1052,7 @@
     const sections = document.querySelectorAll("[data-module]");
     if (WINDOW_MODE.mode === "bubble") {
       sections.forEach((sec) => {
-        sec.classList.toggle("hidden", sec.dataset.module !== WINDOW_MODE.moduleId);
+        sec.classList.toggle("hidden", sec.dataset.module !== EFFECTIVE_MODULE);
       });
       return;
     }
@@ -976,9 +1082,11 @@
         state.config.clipboard_history = res.clipboard_history;
         renderDrawer();
       }
-      if (res.launcher) {
-        state.config.launcher = res.launcher;
-        state.icons = Object.assign({}, state.icons, res.icons || {});
+      if (res.launcher || Array.isArray(res.launcher_windows) || typeof res.launcher_title === "string") {
+        if (Array.isArray(res.launcher)) state.config.launcher = res.launcher;
+        if (typeof res.launcher_title === "string") state.config.launcher_title = res.launcher_title;
+        if (Array.isArray(res.launcher_windows)) state.config.launcher_windows = res.launcher_windows;
+        if (res.icons) state.icons = Object.assign({}, state.icons, res.icons);
         renderLauncher();
       }
       if (res.ui) {
@@ -998,7 +1106,7 @@
         state.config.bubbles = res.bubbles;
         applyBubblesLayout();
       }
-      if (res.window || res.bubbles) {
+      if (res.window || res.bubbles || Array.isArray(res.launcher_windows)) {
         applyShadedState();
       }
       if (res.versions) {
@@ -1013,13 +1121,33 @@
   /* ================= Init & Event Listeners ================= */
   async function initApp() {
     if (WINDOW_MODE.mode === "bubble") {
-      document.getElementById("app-shell").classList.add("bubble-mode");
-      document.getElementById("bubble-title").textContent =
-        MODULE_TITLES[WINDOW_MODE.moduleId] || "小工具";
-      document.getElementById("bubble-dock-btn").addEventListener("click", async (e) => {
-        e.stopPropagation();
-        await api()?.dock_module(WINDOW_MODE.moduleId);
-      });
+      const shell = document.getElementById("app-shell");
+      shell.classList.add("bubble-mode");
+      if (IS_EXTRA_LAUNCHER) {
+        shell.classList.add("extra-launcher-mode");
+        document.getElementById("bubble-title").textContent = "應用程式";
+        document.getElementById("bubble-close-btn").addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const items = getCurrentLauncherItems();
+          if (items.length === 0) {
+            await api()?.delete_launcher_window(WINDOW_MODE.moduleId);
+            return;
+          }
+          const title = getCurrentLauncherTitle();
+          document.getElementById("delete-window-desc").textContent =
+            `確定要刪除「${title}」視窗嗎？內含的 ${items.length} 個項目也會一併移除。`;
+          const modalEl = document.getElementById("delete-window-modal");
+          modalEl.classList.remove("hidden");
+          modalEl.focus();
+        });
+      } else {
+        document.getElementById("bubble-title").textContent =
+          MODULE_TITLES[WINDOW_MODE.moduleId] || "小工具";
+        document.getElementById("bubble-dock-btn").addEventListener("click", async (e) => {
+          e.stopPropagation();
+          await api()?.dock_module(WINDOW_MODE.moduleId);
+        });
+      }
     }
     applyBubblesLayout();
 
@@ -1085,6 +1213,7 @@
         e.target.closest(".header-actions") ||
         e.target.closest(".theme-dots") ||
         e.target.closest(".bubble-dock-btn") ||
+        e.target.closest(".bubble-close-btn") ||
         e.target.closest("#menu-dropdown")
       ) {
         return;
@@ -1100,6 +1229,7 @@
         e.target.closest(".header-actions") ||
         e.target.closest(".theme-dots") ||
         e.target.closest(".bubble-dock-btn") ||
+        e.target.closest(".bubble-close-btn") ||
         e.target.closest("#menu-dropdown")
       ) {
         return;
@@ -1107,7 +1237,10 @@
       e.preventDefault();
       const res = await api()?.toggle_shade();
       if (res && res.ok && state.config) {
-        if (WINDOW_MODE.mode === "bubble") {
+        if (IS_EXTRA_LAUNCHER) {
+          const obj = getCurrentLauncherWindowObj();
+          if (obj) obj.shaded = res.shaded;
+        } else if (WINDOW_MODE.mode === "bubble") {
           if (state.config.bubbles && state.config.bubbles[WINDOW_MODE.moduleId]) {
             state.config.bubbles[WINDOW_MODE.moduleId].shaded = res.shaded;
           }
@@ -1121,14 +1254,20 @@
     // Menu dropdown
     const menuBtn = document.getElementById("menu-btn");
     const menuDropdown = document.getElementById("menu-dropdown");
+    const contextMenu = document.getElementById("context-menu");
     menuBtn.addEventListener("click", (e) => {
       e.stopPropagation();
+      const willOpen = menuDropdown.classList.contains("hidden");
       menuDropdown.classList.toggle("hidden");
+      if (willOpen) menuDropdown.scrollTop = 0;
     });
+
+    menuDropdown.addEventListener("click", (e) => e.stopPropagation());
+    contextMenu.addEventListener("click", (e) => e.stopPropagation());
 
     document.addEventListener("click", () => {
       menuDropdown.classList.add("hidden");
-      document.getElementById("context-menu").classList.add("hidden");
+      contextMenu.classList.add("hidden");
     });
 
     document.addEventListener("keydown", (e) => {
@@ -1136,9 +1275,13 @@
       const hourlyModal = document.getElementById("hourly-modal");
       const itemModal = document.getElementById("item-modal");
       const folderModal = document.getElementById("folder-modal");
+      const deleteWinModal = document.getElementById("delete-window-modal");
       const ctxMenu = document.getElementById("context-menu");
 
-      if (!hourlyModal.classList.contains("hidden")) {
+      if (deleteWinModal && !deleteWinModal.classList.contains("hidden")) {
+        e.preventDefault();
+        deleteWinModal.classList.add("hidden");
+      } else if (!hourlyModal.classList.contains("hidden")) {
         e.preventDefault();
         closeHourlyModal();
       } else if (!itemModal.classList.contains("hidden")) {
@@ -1197,12 +1340,21 @@
         } else if (act === "toggle-shade") {
           const res = await api()?.toggle_shade();
           if (res && res.ok && state.config) {
-            if (WINDOW_MODE.mode === "bubble" && state.config.bubbles?.[WINDOW_MODE.moduleId]) {
+            if (IS_EXTRA_LAUNCHER) {
+              const obj = getCurrentLauncherWindowObj();
+              if (obj) obj.shaded = res.shaded;
+            } else if (WINDOW_MODE.mode === "bubble" && state.config.bubbles?.[WINDOW_MODE.moduleId]) {
               state.config.bubbles[WINDOW_MODE.moduleId].shaded = res.shaded;
             } else if (state.config.window) {
               state.config.window.shaded = res.shaded;
             }
             applyShadedState();
+          }
+        } else if (act === "new-launcher-window") {
+          const res = await api()?.create_launcher_window();
+          if (res && res.ok) {
+            if (Array.isArray(res.launcher_windows)) state.config.launcher_windows = res.launcher_windows;
+            showToast(`已新增「${(res.window && res.window.title) || "應用程式"}」視窗`);
           }
         } else if (act === "preset-left" || act === "preset-right" || act === "preset-corners") {
           const preset = act.replace("preset-", "");
@@ -1292,8 +1444,36 @@
       }
     });
 
-    // Launcher add & OS file drag highlight
+    // Launcher add, new window, rename & OS file drag highlight
     document.getElementById("launcher-add-btn").addEventListener("click", () => openItemModal(null, null));
+    document.getElementById("launcher-new-window-btn").addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const res = await api()?.create_launcher_window();
+      if (res && res.ok) {
+        if (state.config && Array.isArray(res.launcher_windows)) {
+          state.config.launcher_windows = res.launcher_windows;
+        }
+        showToast(`已新增「${(res.window && res.window.title) || "應用程式"}」視窗`);
+      }
+    });
+    document.getElementById("launcher-section-title").addEventListener("click", startLauncherTitleEdit);
+    document.getElementById("launcher-rename-btn").addEventListener("click", (e) => {
+      e.stopPropagation();
+      startLauncherTitleEdit();
+    });
+    const launcherTitleInput = document.getElementById("launcher-title-input");
+    launcherTitleInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        finishLauncherTitleEdit(true);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        finishLauncherTitleEdit(false);
+      }
+    });
+    launcherTitleInput.addEventListener("blur", () => finishLauncherTitleEdit(true));
+
     document.getElementById("folder-add-item-btn").addEventListener("click", () => {
       openItemModal(null, state.activeFolderId);
     });
@@ -1328,6 +1508,15 @@
     document.querySelectorAll("[data-close='item']").forEach((el) => {
       el.addEventListener("click", closeItemModal);
     });
+    document.querySelectorAll("[data-close='delete-window']").forEach((el) => {
+      el.addEventListener("click", () => {
+        document.getElementById("delete-window-modal").classList.add("hidden");
+      });
+    });
+    document.getElementById("confirm-delete-window-btn").addEventListener("click", async () => {
+      document.getElementById("delete-window-modal").classList.add("hidden");
+      await api()?.delete_launcher_window(WINDOW_MODE.moduleId);
+    });
 
     document.getElementById("folder-title-input").addEventListener("change", async (e) => {
       if (!state.activeFolderId) return;
@@ -1337,8 +1526,7 @@
         name: e.target.value,
       });
       if (res && res.ok) {
-        state.config.launcher = res.launcher;
-        renderLauncher();
+        applyLauncherResponse(res);
       }
     });
 
